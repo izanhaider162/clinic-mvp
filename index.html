@@ -203,8 +203,8 @@ table{width:100%;border-collapse:collapse;font-size:14px} td,th{border-bottom:1p
    CONFIG — FILL THIS IN (only these two lines). Do NOT put the
    service_role key here — anon key only, it is public by design.
    ========================================================================== */
-const SUPABASE_URL = "https://YOUR-PROJECT.supabase.co"; // <-- replace
-const SUPABASE_ANON_KEY = "YOUR-ANON-KEY"; // <-- replace
+const SUPABASE_URL = "https://dxvxxubptucgfsewpwxi.supabase.co"; // <-- replace
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR4dnh4dWJwdHVjZ2ZzZXdwd3hpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NTc2NzcsImV4cCI6MjExMTQzMzY3N30.yads3Nt8VPsU-93KnxE6SPxbhaSzij3nC0AICMGyUsI"; // <-- replace
 
 /* ==========================================================================
    App code — patient view + doctor dashboard, Supabase via CDN.
@@ -249,7 +249,7 @@ function badge(st){ return `<span class="badge ${esc(st)}">${esc(st.replace("_",
 <script>
 /* ---------- boot ---------- */
 async function boot(){
-  if(!window.supabase || SUPABASE_URL.includes("YOUR-PROJECT") || SUPABASE_ANON_KEY.includes("YOUR-ANON-KEY")){
+  if(!window.supabase || SUPABASE_URL.includes("YOUR-PROJECT") || SUPABASE_ANON_KEY.includes("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR4dnh4dWJwdHVjZ2ZzZXdwd3hpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NTc2NzcsImV4cCI6MjExMTQzMzY3N30.yads3Nt8VPsU-93KnxE6SPxbhaSzij3nC0AICMGyUsI")){
     $("configError").classList.remove("hidden");
     $("configError").textContent = "Not configured yet: open index.html and fill SUPABASE_URL and SUPABASE_ANON_KEY at the top of the file (see README.md, step 2).";
   } else {
