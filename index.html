@@ -1,0 +1,652 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clinic MVP — Sehat Clinic | Take Appointment</title>
+<meta name="description" content="Book a clinic token online. Patient view: Timings, Take Appointment, My Token. Doctor dashboard is separate.">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#f6f7fb;color:#17202a}
+header{background:#0f766e;color:#fff;padding:18px 16px} header h1{margin:0;font-size:22px} header p{margin:4px 0 0;opacity:.92;font-size:14px}
+.wrap{max-width:860px;margin:0 auto;padding:16px}
+.card{background:#fff;border:1px solid #e3e6ee;border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.plan{background:#fef3c7;border:1px solid #f59e0b}
+h2{margin:0 0 10px;font-size:18px} h3{margin:14px 0 8px;font-size:16px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.tabs button{padding:10px 14px;border-radius:999px;border:1px solid #0f766e;background:#fff;color:#0f766e;font-weight:600;cursor:pointer}
+.tabs button.active{background:#0f766e;color:#fff}
+label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
+input,select,textarea{width:100%;padding:11px;border:1px solid #cbd5e1;border-radius:10px;font-size:16px;background:#fff}
+button.primary{background:#0f766e;color:#fff;border:0;padding:12px 16px;border-radius:10px;font-weight:700;cursor:pointer;width:100%;margin-top:12px}
+button.secondary{background:#fff;border:1px solid #0f766e;color:#0f766e;padding:9px 12px;border-radius:10px;font-weight:600;cursor:pointer}
+button.danger{background:#fff;border:1px solid #dc2626;color:#dc2626;padding:9px 12px;border-radius:10px;font-weight:600;cursor:pointer}
+button.small{padding:7px 10px;font-size:14px;width:auto;margin:4px 4px 0 0}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:140px}
+.board{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;text-align:center}
+.board div{background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;padding:12px}
+.board b{font-size:22px;display:block}
+.token{border:1px solid #e3e6ee;border-radius:12px;padding:12px;margin:8px 0}
+.badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700}
+.pending{background:#fef3c7}.confirmed{background:#dcfce7}.delayed{background:#ffedd5}.in_consult{background:#dbeafe}.done{background:#e5e7eb}.cancelled{background:#fee2e2}
+.muted{color:#64748b;font-size:13px}.ok{color:#047857;font-weight:700}.err{color:#b91c1c;font-weight:700}
+footer{padding:18px;text-align:center;color:#94a3b8;font-size:13px}
+footer a{color:#94a3b8;text-decoration:none}
+.hidden{display:none!important}
+a.wa{color:#0f766e;font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:14px} td,th{border-bottom:1px solid #eee;padding:8px;text-align:left;vertical-align:top}
+@media(max-width:520px){.board{grid-template-columns:1fr 1fr 1fr}.board b{font-size:18px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap" style="padding:0">
+    <h1 id="clinicName">Sehat Clinic</h1>
+    <p id="clinicSub">Dr. Ahmed Khan — General Physician (MBBS) · Main Bazaar Road, Lahore</p>
+  </div>
+</header>
+<div class="wrap">
+
+  <div class="card plan"><b>Clinic Plan — Rs 2,499/month</b><br><span class="muted">Online tokens, live board, WhatsApp reminders, patient history and fee record. Pay-at-clinic only.</span></div>
+
+  <div id="configError" class="card err hidden"></div>
+
+  <!-- ================= PATIENT VIEW ================= -->
+  <div id="patientView">
+    <div class="tabs" role="tablist">
+      <button id="tabTimings" class="active" onclick="showPatientTab('timings')">Timings</button>
+      <button id="tabBook" onclick="showPatientTab('book')">Take Appointment</button>
+      <button id="tabMy" onclick="showPatientTab('my')">My Token</button>
+    </div>
+
+    <div id="paneTimings" class="card">
+      <h2>Timings &amp; Live Board</h2>
+      <p id="timingsText" class="muted">Loading timings…</p>
+      <p>Fee: <b id="feeText">Rs 1,000</b> (pay at clinic)</p>
+      <div class="board">
+        <div><span class="muted">Now serving</span><b id="nowServing">—</b></div>
+        <div><span class="muted">Next token</span><b id="nextToken">—</b></div>
+        <div><span class="muted">Waiting</span><b id="waitingCount">0</b></div>
+      </div>
+      <p class="muted">Board refreshes every 15 seconds. Only token numbers are shown here — no patient names or phones.</p>
+      <div id="boardList"></div>
+      <p class="muted">Date: <input type="date" id="boardDate" style="width:auto;display:inline-block" onchange="loadBoard()"></p>
+    </div>
+
+    <div id="paneBook" class="card hidden">
+      <h2>Take Appointment</h2>
+      <p class="muted">Your booking starts as <b>Pending</b>. The doctor will Accept or Delay it. It does not appear on the live board until Accepted.</p>
+      <label>Your name</label><input id="bkName" maxlength="80" placeholder="e.g. Ali Raza" autocomplete="name">
+      <label>Phone (03XXXXXXXXX)</label><input id="bkPhone" maxlength="13" placeholder="03XXXXXXXXX" inputmode="tel" autocomplete="tel">
+      <div class="row">
+        <div><label>Date</label><input id="bkDate" type="date"></div>
+        <div><label>Session</label><select id="bkSession"><option value="morning">Morning</option><option value="evening">Evening</option></select></div>
+      </div>
+      <div id="bkMsg"></div>
+      <button class="primary" onclick="bookAppointment()">Book Token — Pending</button>
+      <p class="muted">One active token per phone, date and session. Maximum 5 bookings per phone per day. Past dates and ended sessions are blocked.</p>
+    </div>
+
+    <div id="paneMy" class="card hidden">
+      <h2>My Token</h2>
+      <p class="muted">Look up with the token number, date and the exact phone you booked with.</p>
+      <div class="row">
+        <div><label>Token number</label><input id="myNum" type="number" min="1" placeholder="e.g. 1"></div>
+        <div><label>Date</label><input id="myDate" type="date"></div>
+      </div>
+      <label>Phone (exact, 03XXXXXXXXX)</label><input id="myPhone" maxlength="13" placeholder="03XXXXXXXXX" inputmode="tel">
+      <div id="myMsg"></div>
+      <button class="primary" onclick="lookupMyToken()">Check My Token</button>
+      <div id="myResult"></div>
+    </div>
+  </div>
+
+  <!-- ================= DOCTOR LOGIN / SETUP ================= -->
+  <div id="doctorAuth" class="card hidden">
+    <h2>Doctor Login</h2>
+    <p class="muted">Doctor only. Patients do not need a login.</p>
+    <div id="setupBox" class="hidden">
+      <p><b>First-time setup:</b> set a doctor password. Save the recovery code shown once — it is the only way back in if you forget the password.</p>
+      <label>Set doctor password (min 6 characters)</label><input id="setupPass" type="password" autocomplete="new-password">
+      <label>Confirm password</label><input id="setupPass2" type="password" autocomplete="new-password">
+      <div id="setupMsg"></div>
+      <button class="primary" onclick="setupDoctor()">Set Password &amp; Generate Recovery Code</button>
+    </div>
+    <div id="loginBox">
+      <label>Doctor password</label><input id="loginPass" type="password" autocomplete="current-password">
+      <div id="loginMsg"></div>
+      <button class="primary" onclick="doctorLogin()">Login</button>
+      <p><button class="secondary" onclick="showRecovery()">Forgot password? Use recovery code</button></p>
+    </div>
+    <div id="recoveryBox" class="hidden">
+      <label>Recovery code (shown once at setup)</label><input id="recCode" placeholder="e.g. A1B2-C3D4-E5F6">
+      <label>New password (min 6 characters)</label><input id="recPass" type="password" autocomplete="new-password">
+      <div id="recMsg"></div>
+      <button class="primary" onclick="resetWithRecovery()">Reset Password</button>
+      <p><button class="secondary" onclick="showRecovery(false)">Back to login</button></p>
+    </div>
+  </div>
+
+  <!-- ================= DOCTOR DASHBOARD ================= -->
+  <div id="doctorView" class="hidden">
+    <div class="card">
+      <h2>Doctor Dashboard <span class="muted" id="docHello"></span></h2>
+      <button class="secondary" onclick="doctorLogout()">Logout</button>
+      <button class="secondary" onclick="loadDoctorAll()">Refresh</button>
+    </div>
+    <div class="tabs">
+      <button class="active" id="dtabPending" onclick="showDoctorTab('pending')">Pending Requests</button>
+      <button id="dtabQueue" onclick="showDoctorTab('queue')">Today's Queue</button>
+      <button id="dtabPatients" onclick="showDoctorTab('patients')">Patients</button>
+      <button id="dtabFees" onclick="showDoctorTab('fees')">Fees</button>
+      <button id="dtabSettings" onclick="showDoctorTab('settings')">Settings</button>
+    </div>
+
+    <div id="dpanePending" class="card"><h2>Pending Requests</h2><p class="muted">Accept or Delay each one. Only Accepted tokens join the live board.</p><div id="pendingList">Loading…</div></div>
+
+    <div id="dpaneQueue" class="card hidden">
+      <h2>Today's Queue</h2>
+      <label>Date</label><input type="date" id="qDate" onchange="loadQueue()">
+      <div id="queueList">Loading…</div>
+    </div>
+
+    <div id="dpanePatients" class="card hidden">
+      <h2>Patients</h2>
+      <p class="muted">Search needs 3+ characters. No list-all mode.</p>
+      <label>Search by name or phone (3+ characters)</label><input id="patSearch" maxlength="40" placeholder="e.g. Ali or 0300…" oninput="searchPatients()">
+      <div id="patResults"></div><div id="patDetail"></div>
+    </div>
+
+    <div id="dpaneFees" class="card hidden">
+      <h2>Fees</h2>
+      <label>Date</label><input type="date" id="feeDate" onchange="loadFees()">
+      <div id="feeList">Loading…</div>
+    </div>
+
+    <div id="dpaneSettings" class="card hidden">
+      <h2>Settings</h2>
+      <label>Clinic name</label><input id="sClinic">
+      <label>Doctor name</label><input id="sDoctor">
+      <label>Speciality</label><input id="sSpec">
+      <label>Address</label><input id="sAddr">
+      <div class="row">
+        <div><label>Morning start</label><input id="sMStart" type="time"></div>
+        <div><label>Morning end</label><input id="sMEnd" type="time"></div>
+        <div><label>Evening start</label><input id="sEStart" type="time"></div>
+        <div><label>Evening end</label><input id="sEEnd" type="time"></div>
+      </div>
+      <div class="row">
+        <div><label>Fee (Rs)</label><input id="sFee" type="number" min="0"></div>
+        <div><label>Session capacity (per session)</label><input id="sCap" type="number" min="1"></div>
+      </div>
+      <button class="primary" onclick="saveSettings()">Save Settings</button>
+      <h3>WhatsApp Cloud API (optional — auto-send)</h3>
+      <p class="muted">Leave blank to use tap-to-send links only. If you add real credentials, they are stored in the database and never shown to patients. Auto-send is NOT wired in this deployable MVP — the fields are saved for a later version. Do not paste a token here unless you understand the RLS limits in README.md.</p>
+      <label>WhatsApp Phone Number ID</label><input id="sWaId" placeholder="Leave blank to keep existing">
+      <label>WhatsApp access token</label><input id="sWaToken" type="password" placeholder="Leave blank to keep existing">
+      <button class="secondary" onclick="saveWhatsApp()">Save WhatsApp Settings</button>
+      <h3>Security</h3>
+      <button class="secondary" onclick="regenerateRecovery()">Generate New Recovery Code</button>
+      <div id="recNew"></div>
+      <label>Current password</label><input id="chOld" type="password" autocomplete="current-password">
+      <label>New password</label><input id="chNew" type="password" autocomplete="new-password">
+      <button class="secondary" onclick="changePassword()">Change Password (signs out other devices)</button>
+      <div id="settingsMsg"></div>
+    </div>
+  </div>
+
+</div>
+<footer><a href="#" onclick="openDoctor();return false;">Doctor</a> · Clinic MVP · Rs 2,499/month</footer>
+
+<script>
+/* ==========================================================================
+   CONFIG — FILL THIS IN (only these two lines). Do NOT put the
+   service_role key here — anon key only, it is public by design.
+   ========================================================================== */
+const SUPABASE_URL = "https://YOUR-PROJECT.supabase.co"; // <-- replace
+const SUPABASE_ANON_KEY = "YOUR-ANON-KEY"; // <-- replace
+
+/* ==========================================================================
+   App code — patient view + doctor dashboard, Supabase via CDN.
+   Doctor session is app-level (custom table), NOT Supabase Auth.
+   See README.md for the honest RLS limits of this deployable MVP.
+   ========================================================================== */
+let supabaseClient = null;
+let SETTINGS = null;
+let DOCTOR_TOKEN = localStorage.getItem("clinic_doctor_session") || "";
+let BOARD_TIMER = null;
+
+function esc(s){ return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function todayStr(d){ const x = d ? new Date(d) : new Date(); return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0"); }
+function $(id){ return document.getElementById(id); }
+function msg(id, text, isErr){ const el = $(id); if(!el) return; el.innerHTML = text ? `<p class="${isErr ? "err" : "ok"}">${esc(text)}</p>` : ""; }
+async function sha256Hex(str){
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2,"0")).join("");
+}
+function randomHex(n){ const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map(b => b.toString(16).padStart(2,"0")).join(""); }
+function randomToken(){ return randomHex(32); }
+function recoveryCode(){ const c = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; let s=""; for(let i=0;i<12;i++){ s += c[Math.floor(Math.random()*c.length)]; if(i===3||i===7) s+="-"; } return s; }
+function normPhone(raw){
+  let p = String(raw||"").replace(/[\s-]/g,"");
+  if(p.startsWith("+92")) p = "0" + p.slice(3);
+  if(p.startsWith("92") && p.length===12) p = "0" + p.slice(2);
+  return p;
+}
+function validPhone(p){ return /^03\d{9}$/.test(p); }
+function waLink(phone, text){ const p = phone.startsWith("03") ? "92"+phone.slice(1) : phone.replace(/\D/g,""); return "https://wa.me/"+p+"?text="+encodeURIComponent(text); }
+function sessionEnded(dateStr, session){
+  if(dateStr !== todayStr()) return false;
+  if(!SETTINGS) return false;
+  const now = new Date(); const hm = now.getHours()*60 + now.getMinutes();
+  const end = session === "morning" ? SETTINGS.morning_end : SETTINGS.evening_end;
+  const [h,m] = String(end).split(":").map(Number);
+  return hm >= h*60 + m;
+}
+function badge(st){ return `<span class="badge ${esc(st)}">${esc(st.replace("_"," "))}</span>`; }
+</script>
+
+<script>
+/* ---------- boot ---------- */
+async function boot(){
+  if(!window.supabase || SUPABASE_URL.includes("YOUR-PROJECT") || SUPABASE_ANON_KEY.includes("YOUR-ANON-KEY")){
+    $("configError").classList.remove("hidden");
+    $("configError").textContent = "Not configured yet: open index.html and fill SUPABASE_URL and SUPABASE_ANON_KEY at the top of the file (see README.md, step 2).";
+  } else {
+    supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  }
+  const t = todayStr();
+  $("boardDate").value = t; $("bkDate").value = t; $("bkDate").min = t; $("myDate").value = t;
+  $("qDate").value = t; $("feeDate").value = t;
+  if(supabaseClient){ await loadSettings(); await loadBoard(); }
+  BOARD_TIMER = setInterval(()=>{ loadBoard(); if(!$("doctorView").classList.contains("hidden")) loadQueue(); }, 15000);
+  // If a doctor session exists, verify it silently (patient view stays default).
+  if(DOCTOR_TOKEN && supabaseClient){ const ok = await verifySession(); if(ok){ showDoctorView(); } }
+}
+function showPatientTab(which){
+  ["timings","book","my"].forEach(k=>{
+    $("pane"+(k==="timings"?"Timings":k==="book"?"Book":"My")).classList.toggle("hidden", k!==which);
+    $("tab"+(k==="timings"?"Timings":k==="book"?"Book":"My")).classList.toggle("active", k===which);
+  });
+}
+async function loadSettings(){
+  const { data, error } = await supabaseClient.from("clinic_settings").select("*").eq("id",1).single();
+  if(error || !data) return;
+  SETTINGS = data;
+  $("clinicName").textContent = data.clinic_name;
+  $("clinicSub").textContent = data.doctor_name + " — " + data.speciality + " · " + data.address;
+  $("timingsText").textContent = "Morning " + data.morning_start.slice(0,5) + "–" + data.morning_end.slice(0,5) + " · Evening " + data.evening_start.slice(0,5) + "–" + data.evening_end.slice(0,5);
+  $("feeText").textContent = "Rs " + Number(data.fee).toLocaleString("en-PK");
+}
+async function loadBoard(){
+  if(!supabaseClient || !SETTINGS) return;
+  const date = $("boardDate").value || todayStr();
+  // Numbers only: use the public_board view (token number + status only).
+  const { data } = await supabaseClient.from("public_board").select("*").eq("visit_date", date).order("token_number");
+  const rows = data || [];
+  const confirmed = rows.filter(r => r.status === "confirmed" || r.status === "in_consult");
+  const inConsult = rows.find(r => r.status === "in_consult");
+  const next = confirmed.find(r => r.status === "confirmed");
+  $("nowServing").textContent = inConsult ? "#"+inConsult.token_number : "—";
+  $("nextToken").textContent = next ? "#"+next.token_number : "—";
+  $("waitingCount").textContent = String(confirmed.filter(r => r.status === "confirmed").length);
+  $("boardList").innerHTML = rows.length ? rows.map(r => `<div class="token">#${esc(String(r.token_number))} · ${esc(r.session)} · ${badge(r.status)}</div>`).join("") : `<p class="muted">No accepted tokens for this date yet. Pending bookings do not appear here.</p>`;
+}
+
+/* ---------- patient: booking ---------- */
+async function bookAppointment(){
+  msg("bkMsg","",false);
+  if(!supabaseClient) return msg("bkMsg","App is not configured yet (Supabase URL/key missing).",true);
+  const name = $("bkName").value.trim();
+  const phone = normPhone($("bkPhone").value);
+  const date = $("bkDate").value; const session = $("bkSession").value;
+  if(name.length < 2) return msg("bkMsg","Please enter your name.",true);
+  if(!validPhone(phone)) return msg("bkMsg","Please enter a valid phone like 03001234567.",true);
+  if(!date || date < todayStr()) return msg("bkMsg","Past dates are blocked. Please pick today or a future date.",true);
+  if(sessionEnded(date, session)) return msg("bkMsg","That session has already ended today. Please pick the other session or another date.",true);
+  if(!SETTINGS) await loadSettings();
+  const fee = Number(SETTINGS.fee || 1000);
+  const cap = Number(SETTINGS.session_capacity || 40);
+  // 5 bookings per phone per day (all statuses except cancelled).
+  const { data: dayRows } = await supabaseClient.from("tokens").select("id").eq("phone", phone).eq("visit_date", date).neq("status","cancelled");
+  if((dayRows||[]).length >= 5) return msg("bkMsg","Limit reached: 5 bookings per phone per day.",true);
+  // Same-phone active-token guard: return the existing token, do not duplicate.
+  const { data: existing } = await supabaseClient.from("tokens").select("*").eq("phone", phone).eq("visit_date", date).eq("session", session).in("status",["pending","confirmed","delayed","in_consult"]).limit(1);
+  if(existing && existing.length){
+    const t = existing[0];
+    return msg("bkMsg", "You already have Token #"+t.token_number+" for this date/session ("+t.status+"). Check it in My Token.", false);
+  }
+  // Capacity: count active tokens for this date+session.
+  const { data: sessRows } = await supabaseClient.from("tokens").select("id").eq("visit_date", date).eq("session", session).in("status",["pending","confirmed","delayed","in_consult"]);
+  if((sessRows||[]).length >= cap) return msg("bkMsg","This session is full ("+cap+" tokens). Please pick another session or date.",true);
+  // Server-assigned token number: max + 1 for this date+session.
+  const { data: last } = await supabaseClient.from("tokens").select("token_number").eq("visit_date", date).eq("session", session).order("token_number",{ascending:false}).limit(1);
+  const tokenNumber = (last && last.length ? Number(last[0].token_number) : 0) + 1;
+  const idem = crypto.randomUUID ? crypto.randomUUID() : randomHex(16);
+  const { data, error } = await supabaseClient.from("tokens").insert({
+    clinic_id: 1, token_number: tokenNumber, visit_date: date, session,
+    patient_name: name, phone, status: "pending", fee, paid: false,
+    payment_method: null, idempotency_key: idem
+  }).select().single();
+  if(error){
+    // Unique-violation retry once (race on token number): re-read max and retry.
+    if(String(error.message||"").includes("duplicate") || error.code === "23505"){
+      const { data: last2 } = await supabaseClient.from("tokens").select("token_number").eq("visit_date", date).eq("session", session).order("token_number",{ascending:false}).limit(1);
+      const n2 = (last2 && last2.length ? Number(last2[0].token_number) : 0) + 1;
+      const r2 = await supabaseClient.from("tokens").insert({ clinic_id:1, token_number:n2, visit_date:date, session, patient_name:name, phone, status:"pending", fee, paid:false, payment_method:null, idempotency_key: crypto.randomUUID ? crypto.randomUUID() : randomHex(16) }).select().single();
+      if(r2.error) return msg("bkMsg","Could not book: "+r2.error.message,true);
+      return showBooked(r2.data);
+    }
+    return msg("bkMsg","Could not book: "+error.message,true);
+  }
+  showBooked(data);
+}
+function showBooked(t){
+  const text = "Booked Token #"+t.token_number+" at "+SETTINGS.clinic_name+" on "+t.visit_date+" ("+t.session+"). Status: Pending — doctor will Accept or Delay. Fee Rs "+Number(t.fee).toLocaleString("en-PK")+" pay at clinic.";
+  msg("bkMsg", "Booked! Token #"+t.token_number+" — Pending. Check it in My Token.", false);
+  $("bkMsg").innerHTML += `<p><a class="wa" target="_blank" rel="noopener" href="${waLink(t.phone, text)}">Send on WhatsApp</a></p>`;
+  $("bkName").value = ""; $("bkPhone").value = "";
+  loadBoard();
+}
+
+/* ---------- patient: My Token + cancel ---------- */
+async function lookupMyToken(){
+  msg("myMsg","",false); $("myResult").innerHTML = "";
+  const num = Number($("myNum").value); const date = $("myDate").value; const phone = normPhone($("myPhone").value);
+  if(!num || !date) return msg("myMsg","Enter token number and date.",true);
+  if(!validPhone(phone)) return msg("myMsg","Enter the exact phone you booked with (03XXXXXXXXX).",true);
+  const { data, error } = await supabaseClient.from("tokens").select("*").eq("token_number", num).eq("visit_date", date).eq("phone", phone).eq("clinic_id", 1).limit(1);
+  if(error) return msg("myMsg","Lookup failed: "+error.message,true);
+  if(!data || !data.length) return msg("myMsg","No token found for that number, date and phone. Check the details and try again.",true);
+  const t = data[0];
+  // Queue position among confirmed tokens ahead of this one, same date+session.
+  let pos = "—";
+  if(t.status === "confirmed" || t.status === "delayed"){
+    const { data: ahead } = await supabaseClient.from("tokens").select("id").eq("visit_date", date).eq("session", t.session).eq("status","confirmed").lt("token_number", t.token_number);
+    pos = String((ahead||[]).length + 1);
+  }
+  $("myResult").innerHTML = `<div class="token">
+    <b>Token #${esc(String(t.token_number))}</b> · ${esc(t.visit_date)} · ${esc(t.session)} · ${badge(t.status)}<br>
+    Name: ${esc(t.patient_name)}<br>Fee: Rs ${esc(String(t.fee))} · ${t.paid ? "Paid ("+esc(t.payment_method||"")+")" : "Unpaid — pay at clinic"}<br>
+    ${pos !== "—" ? "Your position in queue: <b>"+esc(pos)+"</b><br>" : ""}
+    ${t.status === "confirmed" ? `<a class="wa" target="_blank" rel="noopener" href="${waLink(t.phone, "Your token #"+t.token_number+" at "+SETTINGS.clinic_name+" is Confirmed for "+t.visit_date+" ("+t.session+"). Please arrive on time. Fee Rs "+t.fee+" pay at clinic.")}">Send confirmation on WhatsApp</a><br>` : ""}
+    ${(t.status === "pending" || t.status === "confirmed" || t.status === "delayed") ? `<button class="danger small" onclick="cancelMyToken('${esc(t.id)}','${esc(t.phone)}')">Cancel my token</button>` : ""}
+  </div>`;
+}
+async function cancelMyToken(id, phone){
+  if(!confirm("Cancel this token?")) return;
+  // Exact-phone match is part of the query — a patient can only cancel their own token.
+  const { error } = await supabaseClient.from("tokens").update({ status:"cancelled" }).eq("id", id).eq("phone", phone);
+  if(error) return msg("myMsg","Cancel failed: "+error.message,true);
+  msg("myMsg","Token cancelled.",false); $("myResult").innerHTML = ""; loadBoard();
+}
+</script>
+
+<script>
+/* ---------- doctor auth (app-level session, NOT Supabase Auth) ---------- */
+function openDoctor(){
+  $("patientView").classList.add("hidden");
+  $("doctorAuth").classList.remove("hidden");
+  $("doctorView").classList.add("hidden");
+  checkSetupNeeded();
+  window.scrollTo({top:0, behavior:"smooth"});
+}
+async function checkSetupNeeded(){
+  const { data } = await supabaseClient.from("doctor_auth").select("password_hash").eq("id",1).single();
+  const needsSetup = !data || !data.password_hash;
+  $("setupBox").classList.toggle("hidden", !needsSetup);
+  $("loginBox").classList.toggle("hidden", needsSetup);
+  $("recoveryBox").classList.add("hidden");
+}
+function showRecovery(show=true){
+  $("recoveryBox").classList.toggle("hidden", !show);
+  $("loginBox").classList.toggle("hidden", show);
+  $("setupBox").classList.add("hidden");
+}
+async function getAuthRow(){
+  const { data } = await supabaseClient.from("doctor_auth").select("*").eq("id",1).single();
+  return data;
+}
+async function setupDoctor(){
+  const p1 = $("setupPass").value, p2 = $("setupPass2").value;
+  if(p1.length < 6) return msg("setupMsg","Password must be at least 6 characters.",true);
+  if(p1 !== p2) return msg("setupMsg","Passwords do not match.",true);
+  const existing = await getAuthRow();
+  if(existing && existing.password_hash) return msg("setupMsg","A password is already set. Use login, or recovery if you forgot it.",true);
+  const salt = randomHex(16);
+  const hash = await sha256Hex(salt + ":" + p1);
+  const code = recoveryCode();
+  const rsalt = randomHex(16);
+  const rhash = await sha256Hex(rsalt + ":" + code);
+  const { error } = await supabaseClient.from("doctor_auth").update({ password_hash: hash, salt, recovery_hash: rhash, recovery_salt: rsalt, failed_attempts: 0, locked_until: null }).eq("id",1);
+  if(error) return msg("setupMsg","Setup failed: "+error.message,true);
+  $("setupMsg").innerHTML = `<p class="ok">Password set.</p><p><b>Recovery code (shown ONCE — save it now): ${esc(code)}</b></p><p class="muted">Keep it somewhere safe, not in the app. You will need it if you forget the password.</p>`;
+  // Log the doctor in immediately after setup.
+  await createSession();
+  showDoctorView();
+}
+async function createSession(){
+  const token = randomToken();
+  const hash = await sha256Hex(token);
+  const exp = new Date(Date.now() + 12*60*60*1000).toISOString();
+  const { error } = await supabaseClient.from("doctor_sessions").insert({ session_hash: hash, expires_at: exp });
+  if(error) return null;
+  DOCTOR_TOKEN = token;
+  localStorage.setItem("clinic_doctor_session", token);
+  return token;
+}
+async function verifySession(){
+  if(!DOCTOR_TOKEN) return false;
+  const hash = await sha256Hex(DOCTOR_TOKEN);
+  const { data } = await supabaseClient.from("doctor_sessions").select("*").eq("session_hash", hash).gt("expires_at", new Date().toISOString()).limit(1);
+  return !!(data && data.length);
+}
+async function doctorLogin(){
+  const pass = $("loginPass").value;
+  const row = await getAuthRow();
+  if(!row || !row.password_hash) return msg("loginMsg","No password set yet. Use first-time setup.",true);
+  if(row.locked_until && new Date(row.locked_until) > new Date()) return msg("loginMsg","Locked after 5 wrong attempts. Try again after "+new Date(row.locked_until).toLocaleTimeString()+".",true);
+  const hash = await sha256Hex((row.salt||"") + ":" + pass);
+  if(hash !== row.password_hash){
+    const fails = (row.failed_attempts||0) + 1;
+    const locked = fails >= 5 ? new Date(Date.now()+15*60*1000).toISOString() : null;
+    await supabaseClient.from("doctor_auth").update({ failed_attempts: fails, locked_until: locked }).eq("id",1);
+    return msg("loginMsg", fails >= 5 ? "Wrong password. Locked for 15 minutes." : "Wrong password. Attempt "+fails+" of 5.", true);
+  }
+  await supabaseClient.from("doctor_auth").update({ failed_attempts: 0, locked_until: null }).eq("id",1);
+  await createSession();
+  showDoctorView();
+}
+async function doctorLogout(){
+  if(DOCTOR_TOKEN){
+    const hash = await sha256Hex(DOCTOR_TOKEN);
+    await supabaseClient.from("doctor_sessions").delete().eq("session_hash", hash);
+  }
+  DOCTOR_TOKEN = ""; localStorage.removeItem("clinic_doctor_session");
+  $("doctorView").classList.add("hidden"); $("doctorAuth").classList.add("hidden"); $("patientView").classList.remove("hidden");
+}
+async function resetWithRecovery(){
+  const code = $("recCode").value.trim(); const pass = $("recPass").value;
+  if(pass.length < 6) return msg("recMsg","New password must be at least 6 characters.",true);
+  const row = await getAuthRow();
+  if(!row || !row.recovery_hash) return msg("recMsg","No recovery code was saved for this password. Generate one in Settings after logging in.",true);
+  const hash = await sha256Hex((row.recovery_salt||"") + ":" + code);
+  if(hash !== row.recovery_hash) return msg("recMsg","Wrong recovery code.",true);
+  // Rotate: new password + new recovery code, end all other sessions.
+  const salt = randomHex(16); const phash = await sha256Hex(salt + ":" + pass);
+  const newCode = recoveryCode(); const rsalt = randomHex(16); const rhash = await sha256Hex(rsalt + ":" + newCode);
+  await supabaseClient.from("doctor_auth").update({ password_hash: phash, salt, recovery_hash: rhash, recovery_salt: rsalt, failed_attempts: 0, locked_until: null }).eq("id",1);
+  await supabaseClient.from("doctor_sessions").delete().neq("id","00000000-0000-0000-0000-000000000000");
+  DOCTOR_TOKEN = ""; localStorage.removeItem("clinic_doctor_session");
+  msg("recMsg","Password reset. Your NEW recovery code (shown once): "+newCode,true);
+  $("recMsg").innerHTML = `<p class="ok">Password reset. Log in with the new password.</p><p><b>New recovery code (shown ONCE — save it now): ${esc(newCode)}</b></p>`;
+}
+async function regenerateRecovery(){
+  if(!(await verifySession())) return msg("settingsMsg","Doctor session expired. Log in again.",true);
+  const code = recoveryCode(); const rsalt = randomHex(16); const rhash = await sha256Hex(rsalt + ":" + code);
+  const { error } = await supabaseClient.from("doctor_auth").update({ recovery_hash: rhash, recovery_salt: rsalt }).eq("id",1);
+  if(error) return msg("settingsMsg","Could not generate code: "+error.message,true);
+  $("recNew").innerHTML = `<p><b>New recovery code (shown ONCE — save it now): ${esc(code)}</b></p>`;
+}
+async function changePassword(){
+  if(!(await verifySession())) return msg("settingsMsg","Doctor session expired. Log in again.",true);
+  const oldP = $("chOld").value, newP = $("chNew").value;
+  if(newP.length < 6) return msg("settingsMsg","New password must be at least 6 characters.",true);
+  const row = await getAuthRow();
+  const hash = await sha256Hex((row.salt||"") + ":" + oldP);
+  if(hash !== row.password_hash) return msg("settingsMsg","Current password is wrong.",true);
+  const salt = randomHex(16); const phash = await sha256Hex(salt + ":" + newP);
+  await supabaseClient.from("doctor_auth").update({ password_hash: phash, salt }).eq("id",1);
+  // End other sessions: delete all except the current one.
+  const myHash = await sha256Hex(DOCTOR_TOKEN);
+  const { data: sess } = await supabaseClient.from("doctor_sessions").select("id,session_hash").neq("session_hash", myHash);
+  for(const s of (sess||[])){ await supabaseClient.from("doctor_sessions").delete().eq("id", s.id); }
+  msg("settingsMsg","Password changed. Other devices are signed out.",false);
+}
+function showDoctorView(){
+  $("patientView").classList.add("hidden"); $("doctorAuth").classList.add("hidden"); $("doctorView").classList.remove("hidden");
+  $("docHello").textContent = "— " + (SETTINGS ? SETTINGS.doctor_name : "");
+  loadDoctorAll();
+}
+function showDoctorTab(which){
+  ["pending","queue","patients","fees","settings"].forEach(k=>{
+    $("dpane"+k.charAt(0).toUpperCase()+k.slice(1)).classList.toggle("hidden", k!==which);
+    $("dtab"+k.charAt(0).toUpperCase()+k.slice(1)).classList.toggle("active", k===which);
+  });
+}
+async function requireDoctor(){
+  const ok = await verifySession();
+  if(!ok){ alert("Doctor login required. Please log in again."); doctorLogout(); return false; }
+  return true;
+}
+async function loadDoctorAll(){ await loadPending(); await loadQueue(); await loadFees(); fillSettingsForm(); }
+function fillSettingsForm(){
+  if(!SETTINGS) return;
+  $("sClinic").value = SETTINGS.clinic_name; $("sDoctor").value = SETTINGS.doctor_name; $("sSpec").value = SETTINGS.speciality; $("sAddr").value = SETTINGS.address;
+  $("sMStart").value = SETTINGS.morning_start; $("sMEnd").value = SETTINGS.morning_end; $("sEStart").value = SETTINGS.evening_start; $("sEEnd").value = SETTINGS.evening_end;
+  $("sFee").value = SETTINGS.fee; $("sCap").value = SETTINGS.session_capacity;
+}
+</script>
+
+<script>
+/* ---------- doctor: pending / queue / patients / fees / settings ---------- */
+const TRANSITIONS = {
+  pending: ["confirmed","delayed","cancelled"],
+  delayed: ["confirmed","cancelled"],
+  confirmed: ["in_consult","delayed","done","cancelled"],
+  in_consult: ["done","cancelled"],
+  done: [], cancelled: []
+};
+async function loadPending(){
+  if(!(await verifySession())) return;
+  const { data } = await supabaseClient.from("tokens").select("*").eq("status","pending").order("visit_date").order("token_number");
+  const rows = data || [];
+  $("pendingList").innerHTML = rows.length ? rows.map(t => `<div class="token">
+    <b>#${esc(String(t.token_number))}</b> · ${esc(t.patient_name)} · ${esc(t.phone)} · ${esc(t.visit_date)} · ${esc(t.session)} · Fee Rs ${esc(String(t.fee))}
+    <br><button class="secondary small" onclick="setTokenStatus('${esc(t.id)}','confirmed')">Accept</button>
+    <button class="secondary small" onclick="setTokenStatus('${esc(t.id)}','delayed')">Delay</button>
+    <button class="danger small" onclick="setTokenStatus('${esc(t.id)}','cancelled')">Cancel</button>
+    <a class="wa" target="_blank" rel="noopener" href="${waLink(t.phone, "Your token #"+t.token_number+" at "+SETTINGS.clinic_name+" is Pending for "+t.visit_date+" ("+t.session+"). The doctor will Accept or Delay it.")}">WhatsApp patient</a>
+  </div>`).join("") : `<p class="muted">No pending requests.</p>`;
+}
+async function loadQueue(){
+  if(!(await verifySession())) return;
+  const date = $("qDate").value || todayStr();
+  const { data } = await supabaseClient.from("tokens").select("*").eq("visit_date", date).in("status",["confirmed","delayed","in_consult","done"]).order("session").order("token_number");
+  const rows = data || [];
+  $("queueList").innerHTML = rows.length ? rows.map(t => `<div class="token">
+    <b>#${esc(String(t.token_number))}</b> · ${esc(t.patient_name)} · ${esc(t.phone)} · ${esc(t.session)} · ${badge(t.status)} · Rs ${esc(String(t.fee))} ${t.paid ? "· Paid ("+esc(t.payment_method||"")+")" : "· Unpaid"}
+    <br>${t.status === "confirmed" || t.status === "delayed" ? `<button class="secondary small" onclick="callIn('${esc(t.id)}')">Call in</button>` : ""}
+    ${t.status === "confirmed" ? `<button class="secondary small" onclick="setTokenStatus('${esc(t.id)}','delayed')">Delay</button>` : ""}
+    ${(t.status === "confirmed" || t.status === "in_consult") ? `<button class="secondary small" onclick="setTokenStatus('${esc(t.id)}','done')">Mark done</button>` : ""}
+    <button class="danger small" onclick="setTokenStatus('${esc(t.id)}','cancelled')">Cancel</button>
+    <a class="wa" target="_blank" rel="noopener" href="${waLink(t.phone, "Your turn is in 15 minutes. Token #"+t.token_number+" at "+SETTINGS.clinic_name+". Please come to the clinic.")}">WhatsApp: turn in 15 min</a>
+    <br><label>Diagnosis</label><input value="${esc(t.diagnosis||"")}" id="dg-${esc(t.id)}" maxlength="200">
+    <label>Prescription</label><input value="${esc(t.prescription||"")}" id="pr-${esc(t.id)}" maxlength="300">
+    <label>Notes</label><input value="${esc(t.notes||"")}" id="nt-${esc(t.id)}" maxlength="300">
+    <button class="secondary small" onclick="saveVisit('${esc(t.id)}')">Save visit details</button>
+  </div>`).join("") : `<p class="muted">No accepted tokens for this date yet.</p>`;
+}
+async function setTokenStatus(id, next){
+  if(!(await requireDoctor())) return;
+  const { data: cur } = await supabaseClient.from("tokens").select("status").eq("id", id).single();
+  if(!cur || !(TRANSITIONS[cur.status]||[]).includes(next)){ alert("That change is not allowed from status "+(cur?cur.status:"?")+"."); return; }
+  const { error } = await supabaseClient.from("tokens").update({ status: next }).eq("id", id);
+  if(error) return alert("Could not update: "+error.message);
+  await loadPending(); await loadQueue(); await loadBoard();
+}
+async function callIn(id){
+  if(!(await requireDoctor())) return;
+  // Mark any other in-consult token for today as done first (one patient at a time).
+  const { data: cur } = await supabaseClient.from("tokens").select("*").eq("status","in_consult");
+  for(const t of (cur||[])){ if(t.id !== id) await supabaseClient.from("tokens").update({ status:"done" }).eq("id", t.id); }
+  await setTokenStatus(id, "in_consult");
+}
+async function saveVisit(id){
+  if(!(await requireDoctor())) return;
+  const d = $("dg-"+id).value, p = $("pr-"+id).value, n = $("nt-"+id).value;
+  const { error } = await supabaseClient.from("tokens").update({ diagnosis: d, prescription: p, notes: n }).eq("id", id);
+  if(error) return alert("Could not save: "+error.message);
+  alert("Visit details saved.");
+}
+async function searchPatients(){
+  const q = $("patSearch").value.trim().replace(/[%_]/g, "");
+  if(q.length < 3){ $("patResults").innerHTML = `<p class="muted">Type 3+ characters to search.</p>`; return; }
+  if(!(await requireDoctor())) return;
+  const { data } = await supabaseClient.from("tokens").select("*").or("patient_name.ilike.%"+q+"%,phone.ilike.%"+q+"%").order("visit_date",{ascending:false}).limit(20);
+  const rows = data || [];
+  $("patResults").innerHTML = rows.length ? rows.map(t => `<div class="token"><b>${esc(t.patient_name)}</b> · ${esc(t.phone)} · #${esc(String(t.token_number))} · ${esc(t.visit_date)} · ${badge(t.status)} <button class="secondary small" onclick="showPatientHistory('${esc(t.phone)}')">History</button></div>`).join("") : `<p class="muted">No patients found.</p>`;
+}
+async function showPatientHistory(phone){
+  if(!(await requireDoctor())) return;
+  const { data } = await supabaseClient.from("tokens").select("*").eq("phone", phone).order("visit_date",{ascending:false}).limit(20);
+  const rows = data || [];
+  $("patDetail").innerHTML = `<h3>History — ${esc(phone)}</h3>` + (rows.length ? rows.map(t => `<div class="token">#${esc(String(t.token_number))} · ${esc(t.visit_date)} · ${esc(t.session)} · ${badge(t.status)} · Fee Rs ${esc(String(t.fee))} ${t.paid?"· Paid":"· Unpaid"}<br>Diagnosis: ${esc(t.diagnosis||"—")}<br>Prescription: ${esc(t.prescription||"—")}<br>Notes: ${esc(t.notes||"—")}</div>`).join("") : `<p class="muted">No visits yet.</p>`);
+}
+async function loadFees(){
+  if(!(await verifySession())) return;
+  const date = $("feeDate").value || todayStr();
+  const { data } = await supabaseClient.from("tokens").select("*").eq("visit_date", date).neq("status","cancelled").order("token_number");
+  const rows = data || [];
+  const total = rows.reduce((s,t)=>s+Number(t.fee||0),0);
+  const paid = rows.filter(t=>t.paid).reduce((s,t)=>s+Number(t.fee||0),0);
+  $("feeList").innerHTML = `<p>Total fees: <b>Rs ${total.toLocaleString("en-PK")}</b> · Collected: <b>Rs ${paid.toLocaleString("en-PK")}</b> · Unpaid: <b>Rs ${(total-paid).toLocaleString("en-PK")}</b></p>` +
+    (rows.length ? rows.map(t => `<div class="token">#${esc(String(t.token_number))} · ${esc(t.patient_name)} · Rs ${esc(String(t.fee))} · ${t.paid ? "Paid ("+esc(t.payment_method||"")+")" : "Unpaid"}
+    ${!t.paid ? `<select id="pm-${esc(t.id)}"><option value="cash">Cash</option><option value="jazzcash">JazzCash</option><option value="easypaisa">Easypaisa</option><option value="bank">Bank</option></select> <button class="secondary small" onclick="markPaid('${esc(t.id)}')">Mark paid</button>` : ""}</div>`).join("") : `<p class="muted">No fees for this date.</p>`);
+}
+async function markPaid(id){
+  if(!(await requireDoctor())) return;
+  const method = $("pm-"+id).value;
+  if(!method) return alert("Choose how the fee was paid (cash / JazzCash / Easypaisa / bank).");
+  const { error } = await supabaseClient.from("tokens").update({ paid: true, payment_method: method }).eq("id", id);
+  if(error) return alert("Could not mark paid: "+error.message);
+  await loadFees(); await loadQueue();
+}
+async function saveSettings(){
+  if(!(await requireDoctor())) return;
+  const fee = Number($("sFee").value), cap = Number($("sCap").value);
+  if(!(fee >= 0) || !(cap >= 1)) return msg("settingsMsg","Fee must be 0 or more and capacity 1 or more.",true);
+  const { error } = await supabaseClient.from("clinic_settings").update({
+    clinic_name: $("sClinic").value.trim(), doctor_name: $("sDoctor").value.trim(), speciality: $("sSpec").value.trim(), address: $("sAddr").value.trim(),
+    morning_start: $("sMStart").value, morning_end: $("sMEnd").value, evening_start: $("sEStart").value, evening_end: $("sEEnd").value,
+    fee, session_capacity: cap
+  }).eq("id",1);
+  if(error) return msg("settingsMsg","Save failed: "+error.message,true);
+  await loadSettings(); msg("settingsMsg","Settings saved.",false);
+}
+async function saveWhatsApp(){
+  if(!(await requireDoctor())) return;
+  const pid = $("sWaId").value.trim(), tok = $("sWaToken").value.trim();
+  const patch = {};
+  if(pid) patch.whatsapp_phone_id = pid;
+  if(tok) patch.whatsapp_token = tok;
+  if(!Object.keys(patch).length) return msg("settingsMsg","Nothing to save — leave blank to keep existing. Auto-send is not wired in this MVP.",true);
+  const { error } = await supabaseClient.from("clinic_settings").update(patch).eq("id",1);
+  if(error) return msg("settingsMsg","Save failed: "+error.message,true);
+  msg("settingsMsg","WhatsApp settings saved (stored only — auto-send is not wired in this MVP, tap-to-send links still work).",false);
+  $("sWaToken").value = "";
+}
+document.addEventListener("DOMContentLoaded", boot);
+</script>
+</body>
+</html>
